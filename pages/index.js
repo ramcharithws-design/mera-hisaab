@@ -3,7 +3,6 @@ import { LANGUAGES, DEFAULT_LANGUAGE, UI_TEXT } from "../lib/languages";
 import { supabase, getAllUdhaarSummary, getSalesByDate, getExpensesByDate } from "../lib/supabase";
 import Head from "next/head";
 
-// ─── Helper: format Date → "YYYY-MM-DD" for date input value ─────────────────
 function toDateInputValue(date) {
   const d = date instanceof Date ? date : new Date(date);
   const yyyy = d.getFullYear();
@@ -22,7 +21,6 @@ export default function Home() {
   const [ripple, setRipple] = useState(false);
   const [activeTab, setActiveTab] = useState("voice");
 
-  // ── Per-tab date state — both default to today ──
   const todayStr = toDateInputValue(new Date());
   const [salesDate, setSalesDate] = useState(todayStr);
   const [expensesDate, setExpensesDate] = useState(todayStr);
@@ -37,59 +35,33 @@ export default function Home() {
 
   const t = (key) => UI_TEXT[selectedLanguage]?.[key] ?? UI_TEXT["hi-IN"][key] ?? key;
 
-  // ── Fetch today's summary + udhaar on mount ──
   useEffect(() => { fetchSummaryAndUdhaar(); }, []);
-
-  // ── Refetch sales when salesDate changes ──
   useEffect(() => { fetchSalesByDate(salesDate); }, [salesDate]);
-
-  // ── Refetch expenses when expensesDate changes ──
   useEffect(() => { fetchExpensesByDate(expensesDate); }, [expensesDate]);
 
   const fetchSummaryAndUdhaar = async () => {
-    // Always show today's summary in the top bar
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const todayISO = today.toISOString();
+    const today = new Date(); today.setHours(0, 0, 0, 0);
     const end = new Date(); end.setHours(23, 59, 59, 999);
-
-    const { data: salesData } = await supabase.from("sales").select("amount")
-      .gte("created_at", todayISO).lte("created_at", end.toISOString());
-    const { data: expensesData } = await supabase.from("expenses").select("amount")
-      .gte("created_at", todayISO).lte("created_at", end.toISOString());
-
+    const { data: salesData } = await supabase.from("sales").select("amount").gte("created_at", today.toISOString()).lte("created_at", end.toISOString());
+    const { data: expensesData } = await supabase.from("expenses").select("amount").gte("created_at", today.toISOString()).lte("created_at", end.toISOString());
     const totalSales = salesData?.reduce((sum, s) => sum + s.amount, 0) || 0;
     const totalExpenses = expensesData?.reduce((sum, e) => sum + e.amount, 0) || 0;
     setSummary({ totalSales, totalExpenses, profit: totalSales - totalExpenses });
-
-    try {
-      const udhaarData = await getAllUdhaarSummary();
-      setUdhaarList(udhaarData || []);
-    } catch (e) { console.error("Udhaar fetch error:", e.message); }
+    try { const u = await getAllUdhaarSummary(); setUdhaarList(u || []); } catch (e) {}
   };
 
   const fetchSalesByDate = async (dateStr) => {
-    try {
-      const data = await getSalesByDate(dateStr);
-      setSales(data);
-    } catch (e) { console.error("Sales fetch error:", e.message); }
+    try { setSales(await getSalesByDate(dateStr)); } catch (e) {}
   };
 
   const fetchExpensesByDate = async (dateStr) => {
-    try {
-      const data = await getExpensesByDate(dateStr);
-      setExpenses(data);
-    } catch (e) { console.error("Expenses fetch error:", e.message); }
+    try { setExpenses(await getExpensesByDate(dateStr)); } catch (e) {}
   };
 
   const fetchAll = async () => {
     await fetchSummaryAndUdhaar();
     await fetchSalesByDate(salesDate);
     await fetchExpensesByDate(expensesDate);
-    try {
-      const udhaarData = await getAllUdhaarSummary();
-      setUdhaarList(udhaarData || []);
-    } catch (e) {}
   };
 
   const startRecording = () => {
@@ -102,9 +74,7 @@ export default function Home() {
     recognition.onstart = () => { setIsRecording(true); setRipple(true); };
     recognition.onresult = async (event) => {
       const text = event.results[0][0].transcript;
-      setTranscript(text);
-      setIsRecording(false);
-      setRipple(false);
+      setTranscript(text); setIsRecording(false); setRipple(false);
       await processVoice(text);
     };
     recognition.onerror = () => { setIsRecording(false); setRipple(false); };
@@ -113,15 +83,10 @@ export default function Home() {
     recognition.start();
   };
 
-  const stopRecording = () => {
-    recognitionRef.current?.stop();
-    setIsRecording(false);
-    setRipple(false);
-  };
+  const stopRecording = () => { recognitionRef.current?.stop(); setIsRecording(false); setRipple(false); };
 
   const processVoice = async (text) => {
-    setIsProcessing(true);
-    setReply(""); setIntent("");
+    setIsProcessing(true); setReply(""); setIntent("");
     try {
       const response = await fetch("/api/voice", {
         method: "POST",
@@ -130,21 +95,15 @@ export default function Home() {
       });
       const data = await response.json();
       if (data.success) {
-        setReply(data.reply);
-        setIntent(data.intent);
+        setReply(data.reply); setIntent(data.intent);
         if (data.audio) {
           const audioSrc = `data:audio/mp3;base64,${data.audio}`;
           if (audioRef.current) { audioRef.current.src = audioSrc; audioRef.current.play(); }
         }
         await fetchAll();
-      } else {
-        setReply(t("errorGeneric"));
-      }
-    } catch (e) {
-      setReply(t("errorGeneric"));
-    } finally {
-      setIsProcessing(false);
-    }
+      } else { setReply(t("errorGeneric")); }
+    } catch (e) { setReply(t("errorGeneric")); }
+    finally { setIsProcessing(false); }
   };
 
   const intentConfig = {
@@ -163,15 +122,13 @@ export default function Home() {
   const exampleIcons = ["🛒", "💸", "📒", "💰", "🔍"];
   const formatTime = (ts) => new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   const formatDate = (ts) => new Date(ts).toLocaleDateString([], { day: "2-digit", month: "short" });
-
-  // ── Date display label ──
   const isToday = (dateStr) => dateStr === todayStr;
   const dateLabel = (dateStr) => isToday(dateStr) ? "Today" : new Date(dateStr).toLocaleDateString([], { day: "2-digit", month: "short", year: "numeric" });
 
   return (
     <>
       <Head>
-        <title>Mera Hisaab — आपका व्यापार सहायक</title>
+        <title>Trackly — Voice Business Assistant</title>
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet" />
       </Head>
@@ -194,7 +151,7 @@ export default function Home() {
           font-size: 11px; font-weight: 600; letter-spacing: 2px; text-transform: uppercase;
           padding: 4px 14px; border-radius: 20px; margin-bottom: 12px;
         }
-        .header h1 { font-family: 'Playfair Display', serif; font-size: 36px; color: #fff; margin-bottom: 6px; }
+        .header h1 { font-family: 'Playfair Display', serif; font-size: 42px; color: #fff; margin-bottom: 6px; letter-spacing: -1px; }
         .header h1 span { color: #fcd34d; }
         .header p { color: rgba(255,255,255,0.6); font-size: 13px; font-weight: 300; }
         .decorative-line { width: 60px; height: 2px; background: linear-gradient(90deg, transparent, #fcd34d, transparent); margin: 12px auto 0; }
@@ -222,93 +179,40 @@ export default function Home() {
           background: #fff; border-radius: 20px; padding: 20px; margin-bottom: 16px;
           box-shadow: 0 2px 20px rgba(0,0,0,0.06); border: 1px solid rgba(0,0,0,0.04);
         }
-        .card-title {
-          font-size: 11px; font-weight: 600; letter-spacing: 1.5px; color: #9ca3af;
-          text-transform: uppercase; margin-bottom: 14px;
-        }
+        .card-title { font-size: 11px; font-weight: 600; letter-spacing: 1.5px; color: #9ca3af; text-transform: uppercase; margin-bottom: 14px; }
 
-        /* ── Date picker row ── */
-        .date-row {
-          display: flex; align-items: center; justify-content: space-between;
-          margin-bottom: 16px; gap: 10px;
-        }
-        .date-label {
-          font-size: 13px; font-weight: 600; color: #1f2937; white-space: nowrap;
-        }
-        .date-label .date-tag {
-          display: inline-block; font-size: 11px; font-weight: 600;
-          background: #dcfce7; color: #166534; padding: 2px 10px;
-          border-radius: 20px; margin-left: 6px;
-        }
-        .date-label .date-tag.other {
-          background: #e0f2fe; color: #0369a1;
-        }
+        .date-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; gap: 10px; }
+        .date-label { font-size: 13px; font-weight: 600; color: #1f2937; white-space: nowrap; }
+        .date-label .date-tag { display: inline-block; font-size: 11px; font-weight: 600; background: #dcfce7; color: #166534; padding: 2px 10px; border-radius: 20px; margin-left: 6px; }
+        .date-label .date-tag.other { background: #e0f2fe; color: #0369a1; }
         .date-input-wrap { display: flex; align-items: center; gap: 6px; }
-        .date-input {
-          border: 1.5px solid #e5e7eb; border-radius: 10px;
-          padding: 7px 10px; font-size: 13px; font-family: 'DM Sans', sans-serif;
-          color: #1f2937; background: #fafafa; cursor: pointer;
-          outline: none; transition: border-color 0.2s;
-        }
+        .date-input { border: 1.5px solid #e5e7eb; border-radius: 10px; padding: 7px 10px; font-size: 13px; font-family: 'DM Sans', sans-serif; color: #1f2937; background: #fafafa; cursor: pointer; outline: none; transition: border-color 0.2s; }
         .date-input:focus { border-color: #2d5a3d; }
-        .today-btn {
-          font-size: 11px; font-weight: 600; color: #2d5a3d;
-          background: #f0fdf4; border: 1px solid #bbf7d0;
-          border-radius: 8px; padding: 6px 10px; cursor: pointer;
-          font-family: 'DM Sans', sans-serif; white-space: nowrap;
-          transition: all 0.2s;
-        }
+        .today-btn { font-size: 11px; font-weight: 600; color: #2d5a3d; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 6px 10px; cursor: pointer; font-family: 'DM Sans', sans-serif; white-space: nowrap; transition: all 0.2s; }
         .today-btn:hover { background: #dcfce7; }
         .today-btn:disabled { opacity: 0.4; cursor: default; }
 
-        /* ── Date summary strip ── */
-        .date-summary {
-          display: flex; gap: 8px; margin-bottom: 14px;
-        }
-        .date-summary-item {
-          flex: 1; text-align: center; padding: 8px 4px;
-          background: #f9fafb; border-radius: 12px;
-          border: 1px solid #f3f4f6;
-        }
+        .date-summary { display: flex; gap: 8px; margin-bottom: 14px; }
+        .date-summary-item { flex: 1; text-align: center; padding: 8px 4px; background: #f9fafb; border-radius: 12px; border: 1px solid #f3f4f6; }
         .date-summary-val { font-size: 15px; font-weight: 700; }
         .date-summary-val.green { color: #16a34a; }
         .date-summary-val.red { color: #dc2626; }
         .date-summary-lbl { font-size: 10px; color: #9ca3af; margin-top: 2px; text-transform: uppercase; letter-spacing: 0.5px; }
 
         .lang-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-        .lang-btn {
-          padding: 10px 8px; border-radius: 12px; border: 1.5px solid #e5e7eb;
-          background: #fafafa; cursor: pointer; text-align: center;
-          transition: all 0.2s; font-family: 'DM Sans', sans-serif;
-        }
+        .lang-btn { padding: 10px 8px; border-radius: 12px; border: 1.5px solid #e5e7eb; background: #fafafa; cursor: pointer; text-align: center; transition: all 0.2s; font-family: 'DM Sans', sans-serif; }
         .lang-btn.active { border-color: #2d5a3d; background: linear-gradient(135deg, #f0fdf4, #dcfce7); }
         .lang-native { font-size: 15px; font-weight: 600; color: #1f2937; display: block; }
         .lang-english { font-size: 11px; color: #9ca3af; display: block; margin-top: 2px; }
         .lang-btn.active .lang-native { color: #166534; }
 
         .mic-card { text-align: center; position: relative; overflow: hidden; }
-        .mic-card::before {
-          content: ''; position: absolute; top: 0; left: 0; right: 0; height: 3px;
-          background: linear-gradient(90deg, #2d5a3d, #fcd34d, #2d5a3d);
-        }
+        .mic-card::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 3px; background: linear-gradient(90deg, #2d5a3d, #fcd34d, #2d5a3d); }
         .mic-wrapper { position: relative; display: inline-block; margin-bottom: 20px; }
-        .ripple {
-          position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
-          width: 120px; height: 120px; border-radius: 50%;
-          background: rgba(45,90,61,0.15); animation: rippleAnim 1.5s ease-out infinite;
-        }
+        .ripple { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 120px; height: 120px; border-radius: 50%; background: rgba(45,90,61,0.15); animation: rippleAnim 1.5s ease-out infinite; }
         .ripple2 { animation-delay: 0.5s; background: rgba(45,90,61,0.08); }
-        @keyframes rippleAnim {
-          0% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
-          100% { transform: translate(-50%, -50%) scale(2.5); opacity: 0; }
-        }
-        .mic-btn {
-          width: 110px; height: 110px; border-radius: 50%; border: none; cursor: pointer;
-          display: flex; align-items: center; justify-content: center;
-          position: relative; z-index: 1; transition: all 0.3s;
-          background: linear-gradient(135deg, #2d5a3d, #1a3a2a);
-          box-shadow: 0 8px 32px rgba(45,90,61,0.4);
-        }
+        @keyframes rippleAnim { 0% { transform: translate(-50%, -50%) scale(1); opacity: 1; } 100% { transform: translate(-50%, -50%) scale(2.5); opacity: 0; } }
+        .mic-btn { width: 110px; height: 110px; border-radius: 50%; border: none; cursor: pointer; display: flex; align-items: center; justify-content: center; position: relative; z-index: 1; transition: all 0.3s; background: linear-gradient(135deg, #2d5a3d, #1a3a2a); box-shadow: 0 8px 32px rgba(45,90,61,0.4); }
         .mic-btn.recording { background: linear-gradient(135deg, #dc2626, #991b1b); box-shadow: 0 8px 32px rgba(220,38,38,0.4); transform: scale(1.05); }
         .mic-btn.processing { background: linear-gradient(135deg, #6b7280, #4b5563); }
         .mic-status { font-size: 16px; font-weight: 500; color: #1f2937; margin-bottom: 6px; }
@@ -319,17 +223,11 @@ export default function Home() {
         @keyframes slideUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
         .you-said-label { font-size: 10px; font-weight: 600; letter-spacing: 1.5px; color: #9ca3af; text-transform: uppercase; margin-bottom: 6px; }
         .you-said-text { font-size: 14px; color: #6b7280; font-style: italic; margin-bottom: 14px; }
-        .intent-badge {
-          display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600;
-          padding: 5px 12px; border-radius: 20px; margin-bottom: 12px;
-        }
+        .intent-badge { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; padding: 5px 12px; border-radius: 20px; margin-bottom: 12px; }
         .reply-text { font-size: 16px; color: #1f2937; line-height: 1.6; }
 
         .data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-        .data-table th {
-          text-align: left; padding: 8px 10px; font-size: 10px; font-weight: 600;
-          letter-spacing: 1px; color: #9ca3af; text-transform: uppercase; border-bottom: 1px solid #f3f4f6;
-        }
+        .data-table th { text-align: left; padding: 8px 10px; font-size: 10px; font-weight: 600; letter-spacing: 1px; color: #9ca3af; text-transform: uppercase; border-bottom: 1px solid #f3f4f6; }
         .data-table td { padding: 10px 10px; border-bottom: 1px solid #f9fafb; color: #1f2937; vertical-align: middle; }
         .data-table tr:last-child td { border-bottom: none; }
         .data-table tr:hover td { background: #fafaf9; }
@@ -347,32 +245,24 @@ export default function Home() {
 
         .examples-card { background: linear-gradient(135deg, #1a3a2a, #2d5a3d); }
         .examples-title { font-size: 11px; font-weight: 600; letter-spacing: 1.5px; color: #4ade80; text-transform: uppercase; margin-bottom: 14px; }
-        .example-item {
-          display: flex; align-items: flex-start; gap: 10px; padding: 8px 0;
-          border-bottom: 1px solid rgba(255,255,255,0.06);
-          font-size: 13px; color: rgba(255,255,255,0.75); line-height: 1.4;
-        }
+        .example-item { display: flex; align-items: flex-start; gap: 10px; padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,0.06); font-size: 13px; color: rgba(255,255,255,0.75); line-height: 1.4; }
         .example-item:last-child { border-bottom: none; }
 
         .footer { text-align: center; font-size: 11px; color: #d1d5db; padding: 0 16px; letter-spacing: 0.5px; }
         .footer span { color: #2d5a3d; font-weight: 600; }
 
-        .refresh-btn {
-          float: right; background: none; border: 1px solid #e5e7eb; border-radius: 8px;
-          padding: 4px 10px; font-size: 11px; color: #6b7280; cursor: pointer;
-          font-family: 'DM Sans', sans-serif;
-        }
+        .refresh-btn { float: right; background: none; border: 1px solid #e5e7eb; border-radius: 8px; padding: 4px 10px; font-size: 11px; color: #6b7280; cursor: pointer; font-family: 'DM Sans', sans-serif; }
         .refresh-btn:hover { background: #f9fafb; }
       `}</style>
 
+      {/* ── Header — Trackly brand ── */}
       <div className="header">
         <div className="header-badge">{t("headerBadge")}</div>
-        <h1>मेरा <span>हिसाब</span></h1>
+        <h1>Track<span>ly</span></h1>
         <p>{t("tagline")}</p>
         <div className="decorative-line" />
       </div>
 
-      {/* Summary bar always shows TODAY */}
       <div className="summary-bar">
         <div className="summary-item">
           <div className="summary-value green">₹{summary.totalSales}</div>
@@ -397,7 +287,6 @@ export default function Home() {
 
       <div className="container">
 
-        {/* ── Voice Tab ── */}
         {activeTab === "voice" && (
           <>
             <div className="lang-card">
@@ -469,39 +358,22 @@ export default function Home() {
           </>
         )}
 
-        {/* ── Sales Tab ── */}
         {activeTab === "sales" && (
           <div className="table-card">
             <div className="card-title">
               {t("tabSales")}
               <button className="refresh-btn" onClick={() => fetchSalesByDate(salesDate)}>{t("refresh")}</button>
             </div>
-
-            {/* Date picker */}
             <div className="date-row">
               <div className="date-label">
                 {dateLabel(salesDate)}
-                <span className={`date-tag ${isToday(salesDate) ? "" : "other"}`}>
-                  {isToday(salesDate) ? "Today" : "Custom"}
-                </span>
+                <span className={`date-tag ${isToday(salesDate) ? "" : "other"}`}>{isToday(salesDate) ? "Today" : "Custom"}</span>
               </div>
               <div className="date-input-wrap">
-                <input
-                  type="date"
-                  className="date-input"
-                  value={salesDate}
-                  max={todayStr}
-                  onChange={(e) => setSalesDate(e.target.value)}
-                />
-                <button
-                  className="today-btn"
-                  disabled={isToday(salesDate)}
-                  onClick={() => setSalesDate(todayStr)}
-                >Today</button>
+                <input type="date" className="date-input" value={salesDate} max={todayStr} onChange={(e) => setSalesDate(e.target.value)} />
+                <button className="today-btn" disabled={isToday(salesDate)} onClick={() => setSalesDate(todayStr)}>Today</button>
               </div>
             </div>
-
-            {/* Mini summary for selected date */}
             {sales.length > 0 && (
               <div className="date-summary">
                 <div className="date-summary-item">
@@ -514,7 +386,6 @@ export default function Home() {
                 </div>
               </div>
             )}
-
             {sales.length === 0 ? (
               <div className="empty-state">🛒 {isToday(salesDate) ? t("noSales") : `No sales on ${dateLabel(salesDate)}`}</div>
             ) : (
@@ -535,39 +406,22 @@ export default function Home() {
           </div>
         )}
 
-        {/* ── Expenses Tab ── */}
         {activeTab === "expenses" && (
           <div className="table-card">
             <div className="card-title">
               {t("tabExpenses")}
               <button className="refresh-btn" onClick={() => fetchExpensesByDate(expensesDate)}>{t("refresh")}</button>
             </div>
-
-            {/* Date picker */}
             <div className="date-row">
               <div className="date-label">
                 {dateLabel(expensesDate)}
-                <span className={`date-tag ${isToday(expensesDate) ? "" : "other"}`}>
-                  {isToday(expensesDate) ? "Today" : "Custom"}
-                </span>
+                <span className={`date-tag ${isToday(expensesDate) ? "" : "other"}`}>{isToday(expensesDate) ? "Today" : "Custom"}</span>
               </div>
               <div className="date-input-wrap">
-                <input
-                  type="date"
-                  className="date-input"
-                  value={expensesDate}
-                  max={todayStr}
-                  onChange={(e) => setExpensesDate(e.target.value)}
-                />
-                <button
-                  className="today-btn"
-                  disabled={isToday(expensesDate)}
-                  onClick={() => setExpensesDate(todayStr)}
-                >Today</button>
+                <input type="date" className="date-input" value={expensesDate} max={todayStr} onChange={(e) => setExpensesDate(e.target.value)} />
+                <button className="today-btn" disabled={isToday(expensesDate)} onClick={() => setExpensesDate(todayStr)}>Today</button>
               </div>
             </div>
-
-            {/* Mini summary for selected date */}
             {expenses.length > 0 && (
               <div className="date-summary">
                 <div className="date-summary-item">
@@ -580,7 +434,6 @@ export default function Home() {
                 </div>
               </div>
             )}
-
             {expenses.length === 0 ? (
               <div className="empty-state">💸 {isToday(expensesDate) ? t("noExpenses") : `No expenses on ${dateLabel(expensesDate)}`}</div>
             ) : (
@@ -600,7 +453,6 @@ export default function Home() {
           </div>
         )}
 
-        {/* ── Udhaar Tab ── */}
         {activeTab === "udhaar" && (
           <div className="table-card">
             <div className="card-title">
@@ -611,19 +463,12 @@ export default function Home() {
               <div className="empty-state">📒 {t("noUdhaar")}</div>
             ) : (
               <table className="data-table">
-                <thead>
-                  <tr><th>{t("colCustomer")}</th><th>{t("colPending")}</th><th>{t("colLastEntry")}</th></tr>
-                </thead>
+                <thead><tr><th>{t("colCustomer")}</th><th>{t("colPending")}</th><th>{t("colLastEntry")}</th></tr></thead>
                 <tbody>
                   {udhaarList.map((u, i) => (
                     <tr key={i}>
                       <td className="udhaar-name">{u.customerName}</td>
-                      <td>
-                        {u.balance > 0
-                          ? <span className="udhaar-pending-badge">₹{u.balance}</span>
-                          : <span className="udhaar-clear-badge">{t("udhaarClear")}</span>
-                        }
-                      </td>
+                      <td>{u.balance > 0 ? <span className="udhaar-pending-badge">₹{u.balance}</span> : <span className="udhaar-clear-badge">{t("udhaarClear")}</span>}</td>
                       <td><span className="time-badge">{formatDate(u.lastEntry)}</span></td>
                     </tr>
                   ))}
